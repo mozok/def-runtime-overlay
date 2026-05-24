@@ -1,0 +1,61 @@
+- name: runtime_overlay
+  type: table
+  desc: |
+    Debug-only runtime inspection overlay.
+
+    The module is only registered in debug builds. In release/headless builds it is
+    unavailable, so game code should guard usage with `if runtime_overlay then ... end`.
+
+  members:
+  - name: set_enabled
+    type: function
+    desc: |
+      Enables or disables the runtime overlay.
+    parameters:
+    - name: enabled
+      type: boolean
+      desc: |
+        True to show the overlay, false to hide it.
+
+  - name: is_enabled
+    type: function
+    desc: |
+      Returns whether the runtime overlay is enabled.
+    returns:
+    - name: enabled
+      type: boolean
+      desc: |
+        True if the overlay is enabled.
+
+  - name: toggle
+    type: function
+    desc: |
+      Toggles the runtime overlay enabled state.
+    returns:
+    - name: enabled
+      type: boolean
+      desc: |
+        The new enabled state.
+
+  - name: set_view_projection
+    type: function
+    desc: |
+      Sets the view and projection matrices used to project selected object
+      highlights from world space to screen space.
+
+      Call this from the render script when camera view/projection is known.
+    parameters:
+    - name: view
+      type: matrix4
+      desc: |
+        Camera view matrix.
+    - name: projection
+      type: matrix4
+      desc: |
+        Camera projection matrix.
+
+  - name: clear_view_projection
+    type: function
+    desc: |
+      Clears previously supplied view/projection matrices. Highlight projection
+      falls back to a centered orthographic approximation.

@@ -1,0 +1,7 @@
+images {
+  image: "/builtins/assets/images/logo/logo_256.png"
+}
+images {
+  image: "/builtins/graphics/particle_blob.png"
+}
+extrude_borders: 2

@@ -1,0 +1,8 @@
+go.property("is_animated", true)
+
+function init(self)
+	if self.is_animated then
+		go.animate(".", "position.x", go.PLAYBACK_LOOP_PINGPONG, 0, go.EASING_INOUTQUAD, math.random(3, 8))
+		go.animate(".", "position.y", go.PLAYBACK_LOOP_PINGPONG, 0, go.EASING_INOUTQUAD, math.random(3, 8))
+	end
+end

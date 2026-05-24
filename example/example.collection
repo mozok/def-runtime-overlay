@@ -1,7 +1,7 @@
 name: "main"
 scale_along_z: 0
 embedded_instances {
-  id: "go"
+  id: "root"
   data: "components {\n"
   "  id: \"example\"\n"
   "  component: \"/example/example.script\"\n"
@@ -9,6 +9,12 @@ embedded_instances {
   "components {\n"
   "  id: \"imgui\"\n"
   "  component: \"/imgui/imgui.script\"\n"
+  "}\n"
+  "embedded_components {\n"
+  "  id: \"ball_factory\"\n"
+  "  type: \"factory\"\n"
+  "  data: \"prototype: \\\"/example/ball.go\\\"\\n"
+  "\"\n"
   "}\n"
   ""
 }
@@ -22,6 +28,21 @@ embedded_instances {
   "near_z: -1.0\\n"
   "far_z: 1.0\\n"
   "orthographic_projection: 1\\n"
+  "\"\n"
+  "}\n"
+  ""
+}
+embedded_instances {
+  id: "background"
+  data: "embedded_components {\n"
+  "  id: \"sprite\"\n"
+  "  type: \"sprite\"\n"
+  "  data: \"default_animation: \\\"logo_256\\\"\\n"
+  "material: \\\"/builtins/materials/sprite.material\\\"\\n"
+  "textures {\\n"
+  "  sampler: \\\"texture_sampler\\\"\\n"
+  "  texture: \\\"/example/assets/example.atlas\\\"\\n"
+  "}\\n"
   "\"\n"
   "}\n"
   ""

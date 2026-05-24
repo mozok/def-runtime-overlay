@@ -33,6 +33,8 @@ namespace dmRuntimeOverlay
         uint64_t                m_SelectedIdHash;
         char                    m_SelectedPath[1024];
         char                    m_SelectedLabel[256];
+        dmGameObject::SceneNode  m_SelectedNode;
+        bool                    m_SelectedNodeValid;
         dmGameObject::HInstance m_SelectedInstance;
         bool                    m_SelectedInstanceValid;
     };
@@ -92,6 +94,22 @@ namespace dmRuntimeOverlay
         }
     }
 
+    static const char* PropertyTypeToString(dmGameObject::SceneNodePropertyType type)
+    {
+        switch (type)
+        {
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_NUMBER:  return "number";
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_HASH:    return "hash";
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_URL:     return "url";
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_VECTOR3: return "vector3";
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_VECTOR4: return "vector4";
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_QUAT:    return "quat";
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_BOOLEAN: return "boolean";
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_TEXT:    return "text";
+        default:                                            return "unknown";
+        }
+    }
+
     static void PropertyValueToString(const dmGameObject::SceneNodeProperty* property, char* out, uint32_t out_size)
     {
         out[0] = '\0';
@@ -109,6 +127,13 @@ namespace dmRuntimeOverlay
             break;
         case dmGameObject::SCENE_NODE_PROPERTY_TYPE_NUMBER:
             dmSnPrintf(out, out_size, "%.3f", property->m_Value.m_Number);
+            break;
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_VECTOR3:
+            dmSnPrintf(out, out_size, "%.3f, %.3f, %.3f", property->m_Value.m_V4[0], property->m_Value.m_V4[1], property->m_Value.m_V4[2]);
+            break;
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_VECTOR4:
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_QUAT:
+            dmSnPrintf(out, out_size, "%.3f, %.3f, %.3f, %.3f", property->m_Value.m_V4[0], property->m_Value.m_V4[1], property->m_Value.m_V4[2], property->m_Value.m_V4[3]);
             break;
         case dmGameObject::SCENE_NODE_PROPERTY_TYPE_BOOLEAN:
             dmStrlCpy(out, property->m_Value.m_Bool ? "true" : "false", out_size);
@@ -219,6 +244,8 @@ namespace dmRuntimeOverlay
         g_Context.m_SelectedIdHash = id_hash;
         dmStrlCpy(g_Context.m_SelectedPath, path->m_Path, sizeof(g_Context.m_SelectedPath));
         dmStrlCpy(g_Context.m_SelectedLabel, info->m_Label, sizeof(g_Context.m_SelectedLabel));
+        g_Context.m_SelectedNode = *node;
+        g_Context.m_SelectedNodeValid = true;
         g_Context.m_SelectedInstance = node->m_Instance;
         g_Context.m_SelectedInstanceValid = node->m_Instance != 0;
     }
@@ -322,6 +349,44 @@ namespace dmRuntimeOverlay
         }
     }
 
+    static void DrawSelectedProperties()
+    {
+        if (!g_Context.m_SelectedNodeValid)
+        {
+            ImGui::TextUnformatted("Properties unavailable");
+            return;
+        }
+
+        if (!ImGui::BeginTable("SelectedProperties", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
+        {
+            return;
+        }
+
+        ImGui::TableSetupColumn("Name");
+        ImGui::TableSetupColumn("Type");
+        ImGui::TableSetupColumn("Value");
+        ImGui::TableHeadersRow();
+
+        dmGameObject::SceneNodePropertyIterator pit = dmGameObject::TraverseIterateProperties(&g_Context.m_SelectedNode);
+        while (dmGameObject::TraverseIteratePropertiesNext(&pit))
+        {
+            char name[128];
+            char value[256];
+            HashToString(pit.m_Property.m_NameHash, name, sizeof(name));
+            PropertyValueToString(&pit.m_Property, value, sizeof(value));
+
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(name);
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextUnformatted(PropertyTypeToString(pit.m_Property.m_Type));
+            ImGui::TableSetColumnIndex(2);
+            ImGui::TextWrapped("%s", value);
+        }
+
+        ImGui::EndTable();
+    }
+
     static void DrawSelectedObject()
     {
         if (g_Context.m_SelectedIdHash == 0)
@@ -339,6 +404,10 @@ namespace dmRuntimeOverlay
         ImGui::Separator();
         ImGui::TextUnformatted("Transform");
         DrawTransformEditor();
+
+        ImGui::Separator();
+        ImGui::TextUnformatted("Properties");
+        DrawSelectedProperties();
     }
 
     static void ResetContext()

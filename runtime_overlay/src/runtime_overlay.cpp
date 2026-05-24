@@ -7,8 +7,11 @@
 #define LIB_NAME "runtime_overlay"
 
 #include <dmsdk/sdk.h>
+#include <dmsdk/dlib/dstrings.h>
+#include <dmsdk/dlib/hash.h>
 
 #include <assert.h>
+#include <stdint.h>
 #include <string.h>
 
 #if defined(DM_DEBUG)
@@ -26,11 +29,280 @@ namespace dmRuntimeOverlay
         dmGraphics::HContext    m_GraphicsContext;
         uint64_t                m_Frame;
         bool                    m_SmokeFrameLogged;
+
+        uint64_t                m_SelectedIdHash;
+        char                    m_SelectedPath[1024];
+        char                    m_SelectedLabel[256];
+        dmGameObject::HInstance m_SelectedInstance;
+        bool                    m_SelectedInstanceValid;
+    };
+
+    struct NodeDisplayInfo
+    {
+        char m_Name[128];
+        char m_Type[64];
+        char m_Label[256];
+        char m_PathSegment[160];
+        bool m_Visible;
+        bool m_Enabled;
+    };
+
+    struct PathBuilder
+    {
+        char     m_Path[1024];
+        uint32_t m_Length;
     };
 
     static Context g_Context;
 
     static void DrawRuntimeOverlay(void* user_data);
+
+    static bool StringsEqual(const char* a, const char* b)
+    {
+        return a != 0 && b != 0 && strcmp(a, b) == 0;
+    }
+
+    static bool IsEmpty(const char* s)
+    {
+        return s == 0 || s[0] == '\0';
+    }
+
+    static const char* SceneNodeTypeToString(dmGameObject::SceneNodeType type)
+    {
+        switch (type)
+        {
+        case dmGameObject::SCENE_NODE_TYPE_COLLECTION:   return "collectionc";
+        case dmGameObject::SCENE_NODE_TYPE_GAMEOBJECT:   return "goc";
+        case dmGameObject::SCENE_NODE_TYPE_COMPONENT:    return "component";
+        case dmGameObject::SCENE_NODE_TYPE_SUBCOMPONENT: return "subcomponent";
+        default:                                         return "node";
+        }
+    }
+
+    static void HashToString(uint64_t hash, char* out, uint32_t out_size)
+    {
+        const char* value = dmHashReverseSafe64(hash);
+        if (!IsEmpty(value))
+        {
+            dmStrlCpy(out, value, out_size);
+        }
+        else
+        {
+            dmSnPrintf(out, out_size, "0x%016llx", (unsigned long long)hash);
+        }
+    }
+
+    static void PropertyValueToString(const dmGameObject::SceneNodeProperty* property, char* out, uint32_t out_size)
+    {
+        out[0] = '\0';
+
+        switch (property->m_Type)
+        {
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_HASH:
+            HashToString(property->m_Value.m_Hash, out, out_size);
+            break;
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_URL:
+            dmStrlCpy(out, property->m_Value.m_URL, out_size);
+            break;
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_TEXT:
+            dmStrlCpy(out, property->m_Value.m_Text ? property->m_Value.m_Text : "", out_size);
+            break;
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_NUMBER:
+            dmSnPrintf(out, out_size, "%.3f", property->m_Value.m_Number);
+            break;
+        case dmGameObject::SCENE_NODE_PROPERTY_TYPE_BOOLEAN:
+            dmStrlCpy(out, property->m_Value.m_Bool ? "true" : "false", out_size);
+            break;
+        default:
+            break;
+        }
+    }
+
+    static void ReadDisplayInfo(dmGameObject::SceneNode* node, uint32_t sibling_index, NodeDisplayInfo* info)
+    {
+        memset(info, 0, sizeof(*info));
+        info->m_Visible = true;
+        info->m_Enabled = true;
+        dmStrlCpy(info->m_Type, SceneNodeTypeToString(node->m_Type), sizeof(info->m_Type));
+
+        dmGameObject::SceneNodePropertyIterator pit = dmGameObject::TraverseIterateProperties(node);
+        while (dmGameObject::TraverseIteratePropertiesNext(&pit))
+        {
+            const char* property_name = dmHashReverseSafe64(pit.m_Property.m_NameHash);
+            if (IsEmpty(property_name))
+            {
+                continue;
+            }
+
+            if (StringsEqual(property_name, "id") || StringsEqual(property_name, "name"))
+            {
+                PropertyValueToString(&pit.m_Property, info->m_Name, sizeof(info->m_Name));
+            }
+            else if (StringsEqual(property_name, "type"))
+            {
+                PropertyValueToString(&pit.m_Property, info->m_Type, sizeof(info->m_Type));
+            }
+            else if (StringsEqual(property_name, "visible") && pit.m_Property.m_Type == dmGameObject::SCENE_NODE_PROPERTY_TYPE_BOOLEAN)
+            {
+                info->m_Visible = pit.m_Property.m_Value.m_Bool;
+            }
+            else if (StringsEqual(property_name, "enabled") && pit.m_Property.m_Type == dmGameObject::SCENE_NODE_PROPERTY_TYPE_BOOLEAN)
+            {
+                info->m_Enabled = pit.m_Property.m_Value.m_Bool;
+            }
+        }
+
+        if (IsEmpty(info->m_Name) && node->m_Type == dmGameObject::SCENE_NODE_TYPE_GAMEOBJECT && node->m_Instance)
+        {
+            HashToString(dmGameObject::GetIdentifier(node->m_Instance), info->m_Name, sizeof(info->m_Name));
+        }
+
+        const char* segment_name = !IsEmpty(info->m_Name) ? info->m_Name : info->m_Type;
+        dmSnPrintf(info->m_PathSegment, sizeof(info->m_PathSegment), "%s[%u]", segment_name, sibling_index);
+
+        if (!IsEmpty(info->m_Name))
+        {
+            dmSnPrintf(info->m_Label, sizeof(info->m_Label), "%s (%s)%s%s",
+                info->m_Name,
+                info->m_Type,
+                info->m_Enabled ? "" : " [disabled]",
+                info->m_Visible ? "" : " [hidden]");
+        }
+        else
+        {
+            dmSnPrintf(info->m_Label, sizeof(info->m_Label), "%s_%u%s%s",
+                info->m_Type,
+                sibling_index,
+                info->m_Enabled ? "" : " [disabled]",
+                info->m_Visible ? "" : " [hidden]");
+        }
+    }
+
+    static void PathBuilderReset(PathBuilder* path)
+    {
+        path->m_Path[0] = '\0';
+        path->m_Length = 0;
+    }
+
+    static uint32_t PathBuilderPush(PathBuilder* path, const char* segment)
+    {
+        uint32_t old_length = path->m_Length;
+        int written = dmSnPrintf(path->m_Path + path->m_Length,
+            sizeof(path->m_Path) - path->m_Length,
+            "/%s",
+            segment);
+
+        if (written > 0)
+        {
+            uint32_t remaining = (uint32_t)(sizeof(path->m_Path) - path->m_Length);
+            path->m_Length += (uint32_t)written < remaining ? (uint32_t)written : remaining - 1;
+        }
+        return old_length;
+    }
+
+    static void PathBuilderPop(PathBuilder* path, uint32_t length)
+    {
+        if (length < sizeof(path->m_Path))
+        {
+            path->m_Length = length;
+            path->m_Path[length] = '\0';
+        }
+    }
+
+    static uint64_t HashPath(const PathBuilder* path)
+    {
+        return dmHashBuffer64(path->m_Path, path->m_Length);
+    }
+
+    static void SelectNode(dmGameObject::SceneNode* node, const PathBuilder* path, uint64_t id_hash, const NodeDisplayInfo* info)
+    {
+        g_Context.m_SelectedIdHash = id_hash;
+        dmStrlCpy(g_Context.m_SelectedPath, path->m_Path, sizeof(g_Context.m_SelectedPath));
+        dmStrlCpy(g_Context.m_SelectedLabel, info->m_Label, sizeof(g_Context.m_SelectedLabel));
+        g_Context.m_SelectedInstance = node->m_Instance;
+        g_Context.m_SelectedInstanceValid = node->m_Instance != 0;
+    }
+
+    static void DrawSceneNode(dmGameObject::SceneNode* node, PathBuilder* path, uint32_t sibling_index, bool is_root)
+    {
+        NodeDisplayInfo info;
+        ReadDisplayInfo(node, sibling_index, &info);
+
+        uint32_t old_path_length = PathBuilderPush(path, info.m_PathSegment);
+        uint64_t id_hash = HashPath(path);
+
+        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow |
+                                   ImGuiTreeNodeFlags_OpenOnDoubleClick |
+                                   ImGuiTreeNodeFlags_SpanAvailWidth;
+
+        if (id_hash == g_Context.m_SelectedIdHash)
+        {
+            flags |= ImGuiTreeNodeFlags_Selected;
+        }
+
+        if (is_root)
+        {
+            ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+        }
+
+        ImGui::PushID((void*)(uintptr_t)id_hash);
+        bool open = ImGui::TreeNodeEx(info.m_Label, flags);
+
+        if (ImGui::IsItemClicked() && node->m_Type == dmGameObject::SCENE_NODE_TYPE_GAMEOBJECT)
+        {
+            SelectNode(node, path, id_hash, &info);
+        }
+
+        if (open)
+        {
+            dmGameObject::SceneNodeIterator it = dmGameObject::TraverseIterateChildren(node);
+            uint32_t child_index = 0;
+            while (dmGameObject::TraverseIterateNext(&it))
+            {
+                DrawSceneNode(&it.m_Node, path, child_index, false);
+                ++child_index;
+            }
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+
+        PathBuilderPop(path, old_path_length);
+    }
+
+    static void DrawSceneHierarchy()
+    {
+        if (!g_Context.m_Register)
+        {
+            ImGui::TextUnformatted("No game object register");
+            return;
+        }
+
+        dmGameObject::SceneNode root;
+        if (!dmGameObject::TraverseGetRoot(g_Context.m_Register, &root))
+        {
+            ImGui::TextUnformatted("Scene root unavailable");
+            return;
+        }
+
+        PathBuilder path;
+        PathBuilderReset(&path);
+        DrawSceneNode(&root, &path, 0, true);
+    }
+
+    static void DrawSelectedObject()
+    {
+        if (g_Context.m_SelectedIdHash == 0)
+        {
+            ImGui::TextUnformatted("No game object selected");
+            return;
+        }
+
+        ImGui::TextWrapped("%s", g_Context.m_SelectedLabel);
+        ImGui::Separator();
+        ImGui::TextWrapped("Path: %s", g_Context.m_SelectedPath);
+        ImGui::Text("ID: %016llx", (unsigned long long)g_Context.m_SelectedIdHash);
+        ImGui::Text("Instance: %s", g_Context.m_SelectedInstanceValid ? "valid" : "invalid");
+    }
 
     static void ResetContext()
     {
@@ -130,14 +402,33 @@ namespace dmRuntimeOverlay
             return;
         }
 
+        ImGui::SetNextWindowSize(ImVec2(760.0f, 460.0f), ImGuiCond_FirstUseEver);
         ImGui::Begin("Runtime Overlay");
-        ImGui::Text("Hello from native draw hook");
         ImGui::Text("Frame: %llu", (unsigned long long)g_Context.m_Frame);
+        ImGui::Separator();
+
+        float available_width = ImGui::GetContentRegionAvail().x;
+        float left_width = available_width * 0.48f;
+
+        ImGui::BeginChild("Scene Hierarchy", ImVec2(left_width, 0.0f), true);
+        ImGui::TextUnformatted("Scene Hierarchy");
+        ImGui::Separator();
+        DrawSceneHierarchy();
+        ImGui::EndChild();
+
+        ImGui::SameLine();
+
+        ImGui::BeginChild("Selected Object", ImVec2(0.0f, 0.0f), true);
+        ImGui::TextUnformatted("Selected Object");
+        ImGui::Separator();
+        DrawSelectedObject();
+        ImGui::EndChild();
+
         ImGui::End();
 
         if (!g_Context.m_SmokeFrameLogged)
         {
-            dmLogInfo("Runtime Overlay ImGui draw hook rendered");
+            dmLogInfo("Runtime Overlay hierarchy rendered");
             g_Context.m_SmokeFrameLogged = true;
         }
     }

@@ -11,6 +11,7 @@ height = 640
 
 [project]
 title = Runtime Overlay
+version = 0.1.0
 dependencies#0 = https://github.com/mozok/extension-imgui/archive/refs/heads/native-draw-hook.zip
 
 [library]

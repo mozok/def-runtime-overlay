@@ -289,6 +289,39 @@ namespace dmRuntimeOverlay
         DrawSceneNode(&root, &path, 0, true);
     }
 
+    static void DrawTransformEditor()
+    {
+        if (!g_Context.m_SelectedInstanceValid || !g_Context.m_SelectedInstance)
+        {
+            ImGui::TextUnformatted("Transform unavailable");
+            return;
+        }
+
+        dmGameObject::HInstance instance = g_Context.m_SelectedInstance;
+
+        dmVMath::Point3 position = dmGameObject::GetPosition(instance);
+        float pos[3] = { position.getX(), position.getY(), position.getZ() };
+        if (ImGui::DragFloat3("Position", pos, 0.1f))
+        {
+            dmGameObject::SetPosition(instance, dmVMath::Point3(pos[0], pos[1], pos[2]));
+        }
+
+        dmVMath::Quat rotation = dmGameObject::GetRotation(instance);
+        dmVMath::Vector3 euler = dmVMath::QuatToEuler(rotation.getX(), rotation.getY(), rotation.getZ(), rotation.getW());
+        float rot[3] = { euler.getX(), euler.getY(), euler.getZ() };
+        if (ImGui::DragFloat3("Rotation (deg)", rot, 0.1f))
+        {
+            dmGameObject::SetRotation(instance, dmVMath::EulerToQuat(dmVMath::Vector3(rot[0], rot[1], rot[2])));
+        }
+
+        dmVMath::Vector3 scale = dmGameObject::GetScale(instance);
+        float scl[3] = { scale.getX(), scale.getY(), scale.getZ() };
+        if (ImGui::DragFloat3("Scale", scl, 0.01f))
+        {
+            dmGameObject::SetScale(instance, dmVMath::Vector3(scl[0], scl[1], scl[2]));
+        }
+    }
+
     static void DrawSelectedObject()
     {
         if (g_Context.m_SelectedIdHash == 0)
@@ -302,6 +335,10 @@ namespace dmRuntimeOverlay
         ImGui::TextWrapped("Path: %s", g_Context.m_SelectedPath);
         ImGui::Text("ID: %016llx", (unsigned long long)g_Context.m_SelectedIdHash);
         ImGui::Text("Instance: %s", g_Context.m_SelectedInstanceValid ? "valid" : "invalid");
+
+        ImGui::Separator();
+        ImGui::TextUnformatted("Transform");
+        DrawTransformEditor();
     }
 
     static void ResetContext()

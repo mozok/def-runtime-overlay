@@ -12,6 +12,10 @@
 #include <string.h>
 
 #if defined(DM_DEBUG)
+
+#include "extension_imgui.h"
+#include "imgui/src/imgui/imgui.h"
+
 namespace dmRuntimeOverlay
 {
     struct Context
@@ -21,9 +25,12 @@ namespace dmRuntimeOverlay
         dmGameObject::HRegister m_Register;
         dmGraphics::HContext    m_GraphicsContext;
         uint64_t                m_Frame;
+        bool                    m_SmokeFrameLogged;
     };
 
     static Context g_Context;
+
+    static void DrawRuntimeOverlay(void* user_data);
 
     static void ResetContext()
     {
@@ -82,6 +89,10 @@ namespace dmRuntimeOverlay
     {
         LuaInit(params->m_L);
         g_Context.m_GraphicsContext = (dmGraphics::HContext)ExtensionParamsGetContextByName((ExtensionParams*)params, "graphics");
+        if (!DefoldImGui_RegisterDrawCallback(DrawRuntimeOverlay, 0))
+        {
+            dmLogWarning("Runtime Overlay failed to register ImGui draw callback");
+        }
         dmLogInfo("Registered %s extension", LIB_NAME);
         return dmExtension::RESULT_OK;
     }
@@ -96,6 +107,7 @@ namespace dmRuntimeOverlay
     static dmExtension::Result Finalize(dmExtension::Params* params)
     {
         (void)params;
+        DefoldImGui_UnregisterDrawCallback(DrawRuntimeOverlay, 0);
         return dmExtension::RESULT_OK;
     }
 
@@ -107,6 +119,27 @@ namespace dmRuntimeOverlay
             ++g_Context.m_Frame;
         }
         return dmExtension::RESULT_OK;
+    }
+
+    static void DrawRuntimeOverlay(void* user_data)
+    {
+        (void)user_data;
+
+        if (!g_Context.m_Initialized || !g_Context.m_Enabled)
+        {
+            return;
+        }
+
+        ImGui::Begin("Runtime Overlay");
+        ImGui::Text("Hello from native draw hook");
+        ImGui::Text("Frame: %llu", (unsigned long long)g_Context.m_Frame);
+        ImGui::End();
+
+        if (!g_Context.m_SmokeFrameLogged)
+        {
+            dmLogInfo("Runtime Overlay ImGui draw hook rendered");
+            g_Context.m_SmokeFrameLogged = true;
+        }
     }
 
     static void OnEvent(dmExtension::Params* params, const dmExtension::Event* event)

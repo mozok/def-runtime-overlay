@@ -10,7 +10,11 @@ height = 640
 
 [project]
 title = Runtime Overlay
+dependencies#0 = https://github.com/mozok/extension-imgui/archive/refs/heads/native-draw-hook.zip
 
 [library]
 include_dirs = runtime_overlay
+
+[native_extension]
+app_manifest = /game.appmanifest
 

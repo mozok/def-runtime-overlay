@@ -6,6 +6,10 @@ embedded_instances {
   "  id: \"example\"\n"
   "  component: \"/example/example.script\"\n"
   "}\n"
+  "components {\n"
+  "  id: \"imgui\"\n"
+  "  component: \"/imgui/imgui.script\"\n"
+  "}\n"
   ""
 }
 embedded_instances {

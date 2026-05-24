@@ -20,8 +20,12 @@ runtime_overlay.is_enabled() -> enabled
 runtime_overlay.toggle() -> enabled
 runtime_overlay.set_view_projection(view, projection)
 runtime_overlay.clear_view_projection()
+runtime_overlay.set_highlight_color(r, g, b, a)
+runtime_overlay.set_highlight_size(size)
 ```
 
 Call `set_view_projection(view, projection)` from the render script when camera matrices are known to make selected-object highlighting camera-correct. Without matrices, highlight projection falls back to no-camera display-space mapping.
+
+Highlight color and size can also be changed from the overlay window.
 
 The example binds `F1` to toggle the overlay.

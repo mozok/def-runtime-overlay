@@ -32,5 +32,16 @@ function runtime_overlay.toggle() end
 function runtime_overlay.set_view_projection(view, projection) end
 
 ---Clears supplied view/projection matrices. Highlight projection falls back to
----a centered orthographic approximation.
+---no-camera display-space mapping.
 function runtime_overlay.clear_view_projection() end
+
+---Sets selected object highlight color. Components use 0..1 range.
+---@param r number Red component.
+---@param g number Green component.
+---@param b number Blue component.
+---@param a? number Alpha component. Defaults to 1.
+function runtime_overlay.set_highlight_color(r, g, b, a) end
+
+---Sets selected object highlight radius in pixels.
+---@param size number Highlight radius in pixels. Clamped to 1..64.
+function runtime_overlay.set_highlight_size(size) end

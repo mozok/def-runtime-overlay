@@ -10,6 +10,7 @@
 #include <dmsdk/dlib/configfile.h>
 #include <dmsdk/dlib/dstrings.h>
 #include <dmsdk/dlib/hash.h>
+#include <dmsdk/dlib/math.h>
 
 #include <assert.h>
 #include <math.h>
@@ -34,6 +35,8 @@ namespace dmRuntimeOverlay
         dmVMath::Matrix4        m_ViewMatrix;
         dmVMath::Matrix4        m_ProjectionMatrix;
         bool                    m_ViewProjectionConfigured;
+        float                   m_HighlightColor[4];
+        float                   m_HighlightSize;
         uint64_t                m_Frame;
         bool                    m_SmokeFrameLogged;
 
@@ -420,8 +423,12 @@ namespace dmRuntimeOverlay
         }
 
         ImDrawList* draw = ImGui::GetForegroundDrawList();
-        ImU32 color = IM_COL32(255, 220, 64, 255);
-        float r = 6.0f;
+        ImU32 color = ImGui::ColorConvertFloat4ToU32(ImVec4(
+            g_Context.m_HighlightColor[0],
+            g_Context.m_HighlightColor[1],
+            g_Context.m_HighlightColor[2],
+            g_Context.m_HighlightColor[3]));
+        float r = g_Context.m_HighlightSize;
         draw->AddCircle(ImVec2(screen_x, screen_y), r, color, 24, 2.0f);
         draw->AddLine(ImVec2(screen_x - r * 1.5f, screen_y), ImVec2(screen_x + r * 1.5f, screen_y), color, 2.0f);
         draw->AddLine(ImVec2(screen_x, screen_y - r * 1.5f), ImVec2(screen_x, screen_y + r * 1.5f), color, 2.0f);
@@ -465,6 +472,15 @@ namespace dmRuntimeOverlay
         ImGui::EndTable();
     }
 
+    static void DrawHighlightSettings()
+    {
+        ImGui::ColorEdit3("Highlight color", g_Context.m_HighlightColor, ImGuiColorEditFlags_NoInputs);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::DragFloat("Size", &g_Context.m_HighlightSize, 0.1f, 1.0f, 64.0f, "%.1f");
+        g_Context.m_HighlightSize = dmMath::Clamp(g_Context.m_HighlightSize, 1.0f, 64.0f);
+    }
+
     static void DrawSelectedObject()
     {
         if (g_Context.m_SelectedIdHash == 0)
@@ -496,6 +512,11 @@ namespace dmRuntimeOverlay
     {
         memset(&g_Context, 0, sizeof(g_Context));
         g_Context.m_Enabled = true;
+        g_Context.m_HighlightColor[0] = 1.0f;
+        g_Context.m_HighlightColor[1] = 0.86f;
+        g_Context.m_HighlightColor[2] = 0.25f;
+        g_Context.m_HighlightColor[3] = 1.0f;
+        g_Context.m_HighlightSize = 10.0f;
     }
 
     static int SetEnabled(lua_State* L)
@@ -538,6 +559,23 @@ namespace dmRuntimeOverlay
         return 0;
     }
 
+    static int SetHighlightColor(lua_State* L)
+    {
+        DM_LUA_STACK_CHECK(L, 0);
+        g_Context.m_HighlightColor[0] = dmMath::Clamp((float)luaL_checknumber(L, 1), 0.0f, 1.0f);
+        g_Context.m_HighlightColor[1] = dmMath::Clamp((float)luaL_checknumber(L, 2), 0.0f, 1.0f);
+        g_Context.m_HighlightColor[2] = dmMath::Clamp((float)luaL_checknumber(L, 3), 0.0f, 1.0f);
+        g_Context.m_HighlightColor[3] = dmMath::Clamp((float)luaL_optnumber(L, 4, 1.0), 0.0f, 1.0f);
+        return 0;
+    }
+
+    static int SetHighlightSize(lua_State* L)
+    {
+        DM_LUA_STACK_CHECK(L, 0);
+        g_Context.m_HighlightSize = dmMath::Clamp((float)luaL_checknumber(L, 1), 1.0f, 64.0f);
+        return 0;
+    }
+
     static const luaL_reg ModuleMethods[] =
     {
         {"set_enabled",           SetEnabled},
@@ -545,6 +583,8 @@ namespace dmRuntimeOverlay
         {"toggle",                Toggle},
         {"set_view_projection",   SetViewProjection},
         {"clear_view_projection", ClearViewProjection},
+        {"set_highlight_color",   SetHighlightColor},
+        {"set_highlight_size",    SetHighlightSize},
         {0, 0}
     };
 
@@ -616,6 +656,7 @@ namespace dmRuntimeOverlay
         ImGui::SetNextWindowSize(ImVec2(760.0f, 460.0f), ImGuiCond_FirstUseEver);
         ImGui::Begin("Runtime Overlay");
         ImGui::Text("Frame: %llu", (unsigned long long)g_Context.m_Frame);
+        DrawHighlightSettings();
         ImGui::Separator();
 
         float available_width = ImGui::GetContentRegionAvail().x;

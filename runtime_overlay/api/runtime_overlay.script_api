@@ -58,4 +58,36 @@
     type: function
     desc: |
       Clears previously supplied view/projection matrices. Highlight projection
-      falls back to a centered orthographic approximation.
+      falls back to no-camera display-space mapping.
+
+  - name: set_highlight_color
+    type: function
+    desc: |
+      Sets selected object highlight color. Components use 0..1 range.
+    parameters:
+    - name: r
+      type: number
+      desc: |
+        Red component.
+    - name: g
+      type: number
+      desc: |
+        Green component.
+    - name: b
+      type: number
+      desc: |
+        Blue component.
+    - name: a
+      type: number
+      desc: |
+        Alpha component. Defaults to 1.
+
+  - name: set_highlight_size
+    type: function
+    desc: |
+      Sets selected object highlight radius in pixels.
+    parameters:
+    - name: size
+      type: number
+      desc: |
+        Highlight radius in pixels. Clamped to 1..64.

@@ -7,10 +7,12 @@
 #define LIB_NAME "runtime_overlay"
 
 #include <dmsdk/sdk.h>
+#include <dmsdk/dlib/configfile.h>
 #include <dmsdk/dlib/dstrings.h>
 #include <dmsdk/dlib/hash.h>
 
 #include <assert.h>
+#include <math.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -27,6 +29,11 @@ namespace dmRuntimeOverlay
         bool                    m_Enabled;
         dmGameObject::HRegister m_Register;
         dmGraphics::HContext    m_GraphicsContext;
+        int32_t                 m_DisplayWidth;
+        int32_t                 m_DisplayHeight;
+        dmVMath::Matrix4        m_ViewMatrix;
+        dmVMath::Matrix4        m_ProjectionMatrix;
+        bool                    m_ViewProjectionConfigured;
         uint64_t                m_Frame;
         bool                    m_SmokeFrameLogged;
 
@@ -349,6 +356,66 @@ namespace dmRuntimeOverlay
         }
     }
 
+    static void DrawSelectedHighlight()
+    {
+        if (!g_Context.m_SelectedInstanceValid || !g_Context.m_SelectedInstance)
+        {
+            return;
+        }
+
+        float window_width = 0.0f;
+        float window_height = 0.0f;
+        if (g_Context.m_GraphicsContext)
+        {
+            window_width = (float)dmGraphics::GetWindowWidth(g_Context.m_GraphicsContext);
+            window_height = (float)dmGraphics::GetWindowHeight(g_Context.m_GraphicsContext);
+        }
+        if (window_width <= 0.0f || window_height <= 0.0f)
+        {
+            ImGuiIO& io = ImGui::GetIO();
+            window_width = io.DisplaySize.x;
+            window_height = io.DisplaySize.y;
+        }
+        if (window_width <= 0.0f || window_height <= 0.0f)
+        {
+            return;
+        }
+
+        float display_width = g_Context.m_DisplayWidth > 0 ? (float)g_Context.m_DisplayWidth : window_width;
+        float display_height = g_Context.m_DisplayHeight > 0 ? (float)g_Context.m_DisplayHeight : window_height;
+
+        dmVMath::Point3 world = dmGameObject::GetWorldPosition(g_Context.m_SelectedInstance);
+        float screen_x = 0.0f;
+        float screen_y = 0.0f;
+
+        if (g_Context.m_ViewProjectionConfigured)
+        {
+            dmVMath::Vector4 clip = g_Context.m_ProjectionMatrix * (g_Context.m_ViewMatrix * dmVMath::Vector4(world.getX(), world.getY(), world.getZ(), 1.0f));
+            float w = clip.getW();
+            if (fabsf(w) < 0.00001f)
+            {
+                return;
+            }
+
+            float ndc_x = clip.getX() / w;
+            float ndc_y = clip.getY() / w;
+            screen_x = (ndc_x * 0.5f + 0.5f) * window_width;
+            screen_y = (0.5f - ndc_y * 0.5f) * window_height;
+        }
+        else
+        {
+            screen_x = world.getX() * window_width / display_width;
+            screen_y = window_height - (world.getY() * window_height / display_height);
+        }
+
+        ImDrawList* draw = ImGui::GetForegroundDrawList();
+        ImU32 color = IM_COL32(255, 220, 64, 255);
+        float r = 6.0f;
+        draw->AddCircle(ImVec2(screen_x, screen_y), r, color, 24, 2.0f);
+        draw->AddLine(ImVec2(screen_x - r * 1.5f, screen_y), ImVec2(screen_x + r * 1.5f, screen_y), color, 2.0f);
+        draw->AddLine(ImVec2(screen_x, screen_y - r * 1.5f), ImVec2(screen_x, screen_y + r * 1.5f), color, 2.0f);
+    }
+
     static void DrawSelectedProperties()
     {
         if (!g_Context.m_SelectedNodeValid)
@@ -438,11 +505,31 @@ namespace dmRuntimeOverlay
         return 1;
     }
 
+    static int SetViewProjection(lua_State* L)
+    {
+        DM_LUA_STACK_CHECK(L, 0);
+        dmVMath::Matrix4* view = dmScript::CheckMatrix4(L, 1);
+        dmVMath::Matrix4* projection = dmScript::CheckMatrix4(L, 2);
+        g_Context.m_ViewMatrix = *view;
+        g_Context.m_ProjectionMatrix = *projection;
+        g_Context.m_ViewProjectionConfigured = true;
+        return 0;
+    }
+
+    static int ClearViewProjection(lua_State* L)
+    {
+        DM_LUA_STACK_CHECK(L, 0);
+        g_Context.m_ViewProjectionConfigured = false;
+        return 0;
+    }
+
     static const luaL_reg ModuleMethods[] =
     {
-        {"set_enabled", SetEnabled},
-        {"is_enabled",  IsEnabled},
-        {"toggle",      Toggle},
+        {"set_enabled",           SetEnabled},
+        {"is_enabled",            IsEnabled},
+        {"toggle",                Toggle},
+        {"set_view_projection",   SetViewProjection},
+        {"clear_view_projection", ClearViewProjection},
         {0, 0}
     };
 
@@ -458,6 +545,9 @@ namespace dmRuntimeOverlay
     {
         ResetContext();
         g_Context.m_Register = dmEngine::GetGameObjectRegister(params);
+        dmConfigFile::HConfig config = dmEngine::GetConfigFile(params);
+        g_Context.m_DisplayWidth = dmConfigFile::GetInt(config, "display.width", 0);
+        g_Context.m_DisplayHeight = dmConfigFile::GetInt(config, "display.height", 0);
         g_Context.m_Initialized = true;
         dmLogInfo("Runtime Overlay initialized (debug, enabled=%s)", g_Context.m_Enabled ? "true" : "false");
         return dmExtension::RESULT_OK;
@@ -531,6 +621,8 @@ namespace dmRuntimeOverlay
         ImGui::EndChild();
 
         ImGui::End();
+
+        DrawSelectedHighlight();
 
         if (!g_Context.m_SmokeFrameLogged)
         {

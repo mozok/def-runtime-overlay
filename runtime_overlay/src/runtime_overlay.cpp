@@ -272,6 +272,10 @@ namespace dmRuntimeOverlay
         if (id_hash == g_Context.m_SelectedIdHash)
         {
             flags |= ImGuiTreeNodeFlags_Selected;
+            if (node->m_Type == dmGameObject::SCENE_NODE_TYPE_GAMEOBJECT)
+            {
+                SelectNode(node, path, id_hash, &info);
+            }
         }
 
         if (is_root)
@@ -316,6 +320,13 @@ namespace dmRuntimeOverlay
         {
             ImGui::TextUnformatted("Scene root unavailable");
             return;
+        }
+
+        if (g_Context.m_SelectedIdHash != 0)
+        {
+            g_Context.m_SelectedNodeValid = false;
+            g_Context.m_SelectedInstance = 0;
+            g_Context.m_SelectedInstanceValid = false;
         }
 
         PathBuilder path;
@@ -467,6 +478,10 @@ namespace dmRuntimeOverlay
         ImGui::TextWrapped("Path: %s", g_Context.m_SelectedPath);
         ImGui::Text("ID: %016llx", (unsigned long long)g_Context.m_SelectedIdHash);
         ImGui::Text("Instance: %s", g_Context.m_SelectedInstanceValid ? "valid" : "invalid");
+        if (!g_Context.m_SelectedInstanceValid)
+        {
+            ImGui::TextWrapped("Selection is stale or not currently visible in the opened hierarchy.");
+        }
 
         ImGui::Separator();
         ImGui::TextUnformatted("Transform");

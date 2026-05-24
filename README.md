@@ -1,4 +1,27 @@
-# Native extension template
-This template contains the basic setup for creation of a Defold native extension.
+# Runtime Overlay
 
-You can learn more about native extensions in the [official manual](https://www.defold.com/manuals/extensions/).
+Debug-only Defold native extension for inspecting the loaded scene at runtime.
+
+## Debug-only behavior
+
+The `runtime_overlay` Lua module is registered only in debug builds. In release/headless builds it is not available, so game code must guard usage:
+
+```lua
+if runtime_overlay then
+    runtime_overlay.toggle()
+end
+```
+
+## Lua API
+
+```lua
+runtime_overlay.set_enabled(enabled)
+runtime_overlay.is_enabled() -> enabled
+runtime_overlay.toggle() -> enabled
+runtime_overlay.set_view_projection(view, projection)
+runtime_overlay.clear_view_projection()
+```
+
+Call `set_view_projection(view, projection)` from the render script when camera matrices are known to make selected-object highlighting camera-correct. Without matrices, highlight projection falls back to no-camera display-space mapping.
+
+The example binds `F1` to toggle the overlay.

@@ -43,6 +43,7 @@ namespace dmRuntimeOverlay
         bool                    m_SmokeFrameLogged;
         char                    m_SearchQuery[128];
         bool                    m_SearchIndexValid;
+        bool                    m_RevealSelectedInHierarchy;
 
         uint64_t                m_SelectedIdHash;
         char                    m_SelectedPath[1024];
@@ -118,6 +119,13 @@ namespace dmRuntimeOverlay
             }
         }
         return false;
+    }
+
+    static bool IsPathPrefix(const char* path, uint32_t path_length, const char* selected_path)
+    {
+        return path_length > 0 &&
+               strncmp(path, selected_path, path_length) == 0 &&
+               (selected_path[path_length] == '\0' || selected_path[path_length] == '/');
     }
 
     static const char* SceneNodeTypeToString(dmGameObject::SceneNodeType type)
@@ -314,6 +322,7 @@ namespace dmRuntimeOverlay
         dmStrlCpy(g_Context.m_SelectedPath, entry->m_Path, sizeof(g_Context.m_SelectedPath));
         dmStrlCpy(g_Context.m_SelectedLabel, entry->m_Label, sizeof(g_Context.m_SelectedLabel));
         ClearSelectedRuntimeData();
+        g_Context.m_RevealSelectedInHierarchy = true;
     }
 
     static void BuildSearchIndexNode(dmGameObject::SceneNode* node, PathBuilder* path, uint32_t sibling_index)
@@ -430,6 +439,10 @@ namespace dmRuntimeOverlay
         {
             ImGui::SetNextItemOpen(true, ImGuiCond_Once);
         }
+        if (g_Context.m_RevealSelectedInHierarchy && IsPathPrefix(path->m_Path, path->m_Length, g_Context.m_SelectedPath))
+        {
+            ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+        }
 
         ImGui::PushID((void*)(uintptr_t)id_hash);
         bool open = ImGui::TreeNodeEx(info.m_Label, flags);
@@ -437,6 +450,12 @@ namespace dmRuntimeOverlay
         if (ImGui::IsItemClicked() && node->m_Type == dmGameObject::SCENE_NODE_TYPE_GAMEOBJECT)
         {
             SelectNode(node, path, id_hash, &info);
+            g_Context.m_RevealSelectedInHierarchy = false;
+        }
+        if (g_Context.m_RevealSelectedInHierarchy && id_hash == g_Context.m_SelectedIdHash)
+        {
+            ImGui::SetScrollHereY(0.5f);
+            g_Context.m_RevealSelectedInHierarchy = false;
         }
 
         if (open)

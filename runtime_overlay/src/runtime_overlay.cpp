@@ -13,9 +13,11 @@
 #include <dmsdk/dlib/math.h>
 
 #include <assert.h>
+#include <ctype.h>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+#include <vector>
 
 #if defined(DM_DEBUG)
 
@@ -39,6 +41,8 @@ namespace dmRuntimeOverlay
         float                   m_HighlightSize;
         uint64_t                m_Frame;
         bool                    m_SmokeFrameLogged;
+        char                    m_SearchQuery[128];
+        bool                    m_SearchIndexValid;
 
         uint64_t                m_SelectedIdHash;
         char                    m_SelectedPath[1024];
@@ -65,7 +69,16 @@ namespace dmRuntimeOverlay
         uint32_t m_Length;
     };
 
+    struct SearchEntry
+    {
+        uint64_t                m_IdHash;
+        char                    m_Path[1024];
+        char                    m_Name[128];
+        char                    m_Label[256];
+    };
+
     static Context g_Context;
+    static std::vector<SearchEntry> g_SearchIndex;
 
     static void DrawRuntimeOverlay(void* user_data);
 
@@ -77,6 +90,34 @@ namespace dmRuntimeOverlay
     static bool IsEmpty(const char* s)
     {
         return s == 0 || s[0] == '\0';
+    }
+
+    static bool ContainsCaseInsensitive(const char* haystack, const char* needle)
+    {
+        if (IsEmpty(needle))
+        {
+            return true;
+        }
+        if (IsEmpty(haystack))
+        {
+            return false;
+        }
+
+        for (const char* h = haystack; *h; ++h)
+        {
+            const char* a = h;
+            const char* b = needle;
+            while (*a && *b && tolower((unsigned char)*a) == tolower((unsigned char)*b))
+            {
+                ++a;
+                ++b;
+            }
+            if (*b == '\0')
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     static const char* SceneNodeTypeToString(dmGameObject::SceneNodeType type)
@@ -260,6 +301,110 @@ namespace dmRuntimeOverlay
         g_Context.m_SelectedInstanceValid = node->m_Instance != 0;
     }
 
+    static void ClearSelectedRuntimeData()
+    {
+        g_Context.m_SelectedNodeValid = false;
+        g_Context.m_SelectedInstance = 0;
+        g_Context.m_SelectedInstanceValid = false;
+    }
+
+    static void SelectSearchEntry(const SearchEntry* entry)
+    {
+        g_Context.m_SelectedIdHash = entry->m_IdHash;
+        dmStrlCpy(g_Context.m_SelectedPath, entry->m_Path, sizeof(g_Context.m_SelectedPath));
+        dmStrlCpy(g_Context.m_SelectedLabel, entry->m_Label, sizeof(g_Context.m_SelectedLabel));
+        ClearSelectedRuntimeData();
+    }
+
+    static void BuildSearchIndexNode(dmGameObject::SceneNode* node, PathBuilder* path, uint32_t sibling_index)
+    {
+        NodeDisplayInfo info;
+        ReadDisplayInfo(node, sibling_index, &info);
+
+        uint32_t old_path_length = PathBuilderPush(path, info.m_PathSegment);
+        uint64_t id_hash = HashPath(path);
+
+        if (node->m_Type == dmGameObject::SCENE_NODE_TYPE_GAMEOBJECT)
+        {
+            SearchEntry entry;
+            memset(&entry, 0, sizeof(entry));
+            entry.m_IdHash = id_hash;
+            dmStrlCpy(entry.m_Path, path->m_Path, sizeof(entry.m_Path));
+            dmStrlCpy(entry.m_Name, info.m_Name, sizeof(entry.m_Name));
+            dmStrlCpy(entry.m_Label, info.m_Label, sizeof(entry.m_Label));
+            g_SearchIndex.push_back(entry);
+        }
+
+        dmGameObject::SceneNodeIterator it = dmGameObject::TraverseIterateChildren(node);
+        uint32_t child_index = 0;
+        while (dmGameObject::TraverseIterateNext(&it))
+        {
+            BuildSearchIndexNode(&it.m_Node, path, child_index);
+            ++child_index;
+        }
+
+        PathBuilderPop(path, old_path_length);
+    }
+
+    static void RebuildSearchIndex()
+    {
+        g_SearchIndex.clear();
+        g_Context.m_SearchIndexValid = false;
+
+        if (!g_Context.m_Register)
+        {
+            return;
+        }
+
+        dmGameObject::SceneNode root;
+        if (!dmGameObject::TraverseGetRoot(g_Context.m_Register, &root))
+        {
+            return;
+        }
+
+        PathBuilder path;
+        PathBuilderReset(&path);
+        BuildSearchIndexNode(&root, &path, 0);
+        g_Context.m_SearchIndexValid = true;
+    }
+
+    static bool SearchEntryMatches(const SearchEntry* entry, const char* query)
+    {
+        char id_text[32];
+        dmSnPrintf(id_text, sizeof(id_text), "%016llx", (unsigned long long)entry->m_IdHash);
+        return ContainsCaseInsensitive(entry->m_Name, query) ||
+               ContainsCaseInsensitive(entry->m_Label, query) ||
+               ContainsCaseInsensitive(entry->m_Path, query) ||
+               ContainsCaseInsensitive(id_text, query);
+    }
+
+    static bool ResolveSelectedNode(dmGameObject::SceneNode* node, PathBuilder* path, uint32_t sibling_index)
+    {
+        NodeDisplayInfo info;
+        ReadDisplayInfo(node, sibling_index, &info);
+
+        uint32_t old_path_length = PathBuilderPush(path, info.m_PathSegment);
+        uint64_t id_hash = HashPath(path);
+        bool found = false;
+
+        if (node->m_Type == dmGameObject::SCENE_NODE_TYPE_GAMEOBJECT && id_hash == g_Context.m_SelectedIdHash)
+        {
+            SelectNode(node, path, id_hash, &info);
+            found = true;
+        }
+
+        dmGameObject::SceneNodeIterator it = dmGameObject::TraverseIterateChildren(node);
+        uint32_t child_index = 0;
+        while (dmGameObject::TraverseIterateNext(&it))
+        {
+            found = ResolveSelectedNode(&it.m_Node, path, child_index) || found;
+            ++child_index;
+        }
+
+        PathBuilderPop(path, old_path_length);
+        return found;
+    }
+
     static void DrawSceneNode(dmGameObject::SceneNode* node, PathBuilder* path, uint32_t sibling_index, bool is_root)
     {
         NodeDisplayInfo info;
@@ -310,10 +455,72 @@ namespace dmRuntimeOverlay
         PathBuilderPop(path, old_path_length);
     }
 
+    static void DrawSearch()
+    {
+        ImGui::TextUnformatted("Search by id/name");
+        ImGui::SetNextItemWidth(-90.0f);
+        bool submit = ImGui::InputText("##SearchQuery", g_Context.m_SearchQuery, sizeof(g_Context.m_SearchQuery), ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if (ImGui::Button("Search") || submit)
+        {
+            RebuildSearchIndex();
+        }
+
+        if (!g_Context.m_SearchIndexValid)
+        {
+            ImGui::TextDisabled("Press Search to scan scene once.");
+            return;
+        }
+
+        ImGui::TextDisabled("%u indexed game objects", (uint32_t)g_SearchIndex.size());
+        if (IsEmpty(g_Context.m_SearchQuery))
+        {
+            return;
+        }
+
+        if (ImGui::BeginChild("SearchResults", ImVec2(0.0f, 120.0f), true))
+        {
+            uint32_t shown = 0;
+            for (uint32_t i = 0; i < (uint32_t)g_SearchIndex.size(); ++i)
+            {
+                const SearchEntry* entry = &g_SearchIndex[i];
+                if (!SearchEntryMatches(entry, g_Context.m_SearchQuery))
+                {
+                    continue;
+                }
+
+                ImGui::PushID((int)i);
+                bool selected = entry->m_IdHash == g_Context.m_SelectedIdHash;
+                if (ImGui::Selectable(entry->m_Label, selected))
+                {
+                    SelectSearchEntry(entry);
+                }
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip("%s\n%016llx", entry->m_Path, (unsigned long long)entry->m_IdHash);
+                }
+                ImGui::PopID();
+
+                ++shown;
+                if (shown >= 50)
+                {
+                    ImGui::TextDisabled("More results omitted. Narrow the search.");
+                    break;
+                }
+            }
+            if (shown == 0)
+            {
+                ImGui::TextDisabled("No matches");
+            }
+        }
+        ImGui::EndChild();
+    }
+
     static void DrawSceneHierarchy()
     {
         if (!g_Context.m_Register)
         {
+            ClearSelectedRuntimeData();
             ImGui::TextUnformatted("No game object register");
             return;
         }
@@ -321,15 +528,18 @@ namespace dmRuntimeOverlay
         dmGameObject::SceneNode root;
         if (!dmGameObject::TraverseGetRoot(g_Context.m_Register, &root))
         {
+            ClearSelectedRuntimeData();
             ImGui::TextUnformatted("Scene root unavailable");
             return;
         }
 
         if (g_Context.m_SelectedIdHash != 0)
         {
-            g_Context.m_SelectedNodeValid = false;
-            g_Context.m_SelectedInstance = 0;
-            g_Context.m_SelectedInstanceValid = false;
+            ClearSelectedRuntimeData();
+
+            PathBuilder resolve_path;
+            PathBuilderReset(&resolve_path);
+            ResolveSelectedNode(&root, &resolve_path, 0);
         }
 
         PathBuilder path;
@@ -510,6 +720,7 @@ namespace dmRuntimeOverlay
 
     static void ResetContext()
     {
+        g_SearchIndex.clear();
         memset(&g_Context, 0, sizeof(g_Context));
         g_Context.m_Enabled = true;
         g_Context.m_HighlightColor[0] = 1.0f;
@@ -663,6 +874,8 @@ namespace dmRuntimeOverlay
         float left_width = available_width * 0.48f;
 
         ImGui::BeginChild("Scene Hierarchy", ImVec2(left_width, 0.0f), true);
+        DrawSearch();
+        ImGui::Separator();
         ImGui::TextUnformatted("Scene Hierarchy");
         ImGui::Separator();
         DrawSceneHierarchy();
